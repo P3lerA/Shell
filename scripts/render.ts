@@ -36,6 +36,9 @@ const VAULT = process.env.VAULT ?? 'SoD';
 /** The images the notes embed, gathered by publish.sh from wherever they
  *  live in the vault. Hidden, so it is not an entry. */
 const ATTACH_SRC = join(VAULT, '_attachments');
+/** Notes that published notes pull in by name (`![[note]]`, `{/random{note}}`)
+ *  from outside the published tree, gathered by publish.sh too. */
+const INCLUDE_SRC = join(VAULT, '_includes');
 
 /** The note of the vault's root folder, which has no name of its own to follow. */
 const ROOT_NOTE = 'shell.md';
@@ -237,28 +240,78 @@ function resolveImages(md: string): string {
     `![${alt}](${encodeURI(`/${IMG_OUT}/${basename(decodeURI(src.replace(/^<|>$/g, '')))}`)})`);
 }
 
-/** `{{recent}}` in a note is every dated note in the vault (the blog's carry
- *  `date`), newest first, one contents line each: title, leader, date.
- *  `{{recent:3}}` stops after three. */
-const RECENT = /\{\{\s*recent\s*(?::\s*(\d+)\s*)?\}\}/gi;
-
-function expandRecent(md: string, dated: Entry[]): string {
-  return md.replace(RECENT, (_, n?: string) => dated
-    .slice(0, n ? Number(n) : undefined)
-    .map(e => `<a href="${urlOf(e)}">${escapeHtml(e.title)}</a><time datetime="${escapeHtml(e.date!)}">${escapeHtml(e.date!)}</time>`)
-    .join('\n\n'));
-}
+type Lang = 'en' | 'zh';
 
 /** What rendering a note needs to know about the rest of the vault. */
 interface Vault {
   index: Map<string, string>;
   dangling: Set<string>;
   dated: Entry[];
+  /** Every note's text by name: the published ones and the included ones. */
+  texts: Map<string, Entry['body']>;
 }
 
-async function renderMd(md: string, v: Vault): Promise<string> {
+/** A note's text in `lang`, or in its other language when that side is empty. */
+function textOf(name: string, lang: Lang, v: Vault): string | undefined {
+  const t = v.texts.get(name);
+  return t && (t[lang] || t.en || t.zh);
+}
+
+/** `![[Note]]` is that note's text, put in place. An image stays an image. */
+function expandEmbeds(md: string, lang: Lang, v: Vault, depth = 0): string {
+  return md.replace(WIKILINK, (whole, bang: string, target: string) => {
+    const text = bang && depth < 5 ? textOf(target.trim(), lang, v) : undefined;   // 5: a note that embeds itself stops here
+    return text === undefined ? whole : expandEmbeds(text, lang, v, depth + 1);
+  });
+}
+
+const toHtml = (md: string, v: Vault): string =>
+  marked.parse(resolveImages(resolveLinks(md, v.index, v.dangling)), { breaks: true, async: false }) as string;
+
+/** Directives, after LaTeX: `{/name}` or `{/name{argument}}`.
+ *
+ *  `{/recent}`       every dated note in the vault (the blog's carry `date`),
+ *                    newest first, one contents line each: title, leader,
+ *                    date. `{/recent{3}}` stops after three.
+ *  `{/random{Lib}}`  one entry of the note Lib, drawn again on every visit.
+ *                    Lib is an ordinary note in which each paragraph is an
+ *                    entry; rules and headings are skipped. Every entry goes
+ *                    into the page and one line of script shows one of them:
+ *                    without script the first shows, and all of Lib is public. */
+const DIRECTIVE = /\{\/(\w+)(?:\{([^{}]*)\})?\}/g;
+const DRAW = '<script>(c=>{const i=Math.random()*c.length|0;[...c].forEach((e,k)=>e.hidden=k!==i)})' +
+  '(document.currentScript.previousElementSibling.children)</script>';
+
+function expandDirectives(md: string, lang: Lang, v: Vault): string {
+  return md.replace(DIRECTIVE, (whole, name: string, arg = '') => {
+    if (name.toLowerCase() === 'recent') {
+      return v.dated
+        .slice(0, parseInt(arg, 10) || undefined)
+        .map(e => `<a href="${urlOf(e)}">${escapeHtml(e.title)}</a><time datetime="${escapeHtml(e.date!)}">${escapeHtml(e.date!)}</time>`)
+        .join('\n\n');
+    }
+    if (name.toLowerCase() === 'random') {
+      const lib = arg.replace(/^\s*\[\[|\]\]\s*$/g, '').split('|')[0]!.trim();
+      const text = textOf(lib, lang, v);
+      if (text === undefined) {
+        console.warn(`  ! {/random{${lib}}}: there is no note of that name`);
+        return whole;
+      }
+      const entries = expandEmbeds(text, lang, v)
+        .split(/\n\s*\n/)
+        .map(e => e.trim())
+        .filter(e => e && !/^(-{3,}|\*{3,}|#{1,6}\s.*)$/.test(e));
+      // kept on one line, so Markdown takes all of it as one block of HTML
+      const divs = entries.map((e, i) => `<div${i ? ' hidden' : ''}>${toHtml(e, v).replace(/\n/g, ' ')}</div>`);
+      return `<div class="random">${divs.join('')}</div>${DRAW}`;
+    }
+    return whole;
+  });
+}
+
+function renderMd(md: string, lang: Lang, v: Vault): string {
   if (!md.trim()) return '';
-  return marked.parse(resolveImages(resolveLinks(expandRecent(md, v.dated), v.index, v.dangling)), { breaks: true });
+  return toHtml(expandDirectives(expandEmbeds(md, lang, v), lang, v), v);
 }
 
 const THEME_BTN = `<button class="theme-toggle" aria-label="Toggle theme"></button>`;
@@ -331,8 +384,8 @@ async function renderEntry(
   ancestors: Entry[],
   v: Vault,
 ): Promise<void> {
-  const enHtml = await renderMd(e.body.en, v);
-  const zhHtml = await renderMd(e.body.zh, v);
+  const enHtml = renderMd(e.body.en, 'en', v);
+  const zhHtml = renderMd(e.body.zh, 'zh', v);
 
   const filled = fillTemplate(ENTRY_TEMPLATE, {
     title: escapeHtml(e.title),
@@ -360,10 +413,20 @@ async function main(): Promise<void> {
   const root = toEntry(rootNote, ROOT_NOTE.slice(0, -3), []);
   root.children = readTree(VAULT, [], ROOT_NOTE);
   const dated: Entry[] = [];
-  const collect = (es: Entry[]): void => es.forEach(e => { if (e.date) dated.push(e); collect(e.children); });
+  const texts = new Map<string, Entry['body']>();
+  for (const f of existsSync(INCLUDE_SRC) ? readdirSync(INCLUDE_SRC) : []) {
+    if (!f.endsWith('.md')) continue;
+    const { en, zh } = parseNote(join(INCLUDE_SRC, f));
+    texts.set(f.slice(0, -3), { en, zh });
+  }
+  const collect = (es: Entry[]): void => es.forEach(e => {
+    texts.set(e.title, e.body);
+    if (e.date) dated.push(e);
+    collect(e.children);
+  });
   collect([root]);
   dated.sort((a, b) => b.date!.localeCompare(a.date!));
-  const v: Vault = { index: buildIndex([root]), dangling: new Set<string>(), dated };
+  const v: Vault = { index: buildIndex([root]), dangling: new Set<string>(), dated, texts };
 
   if (existsSync(ATTACH_SRC)) cpSync(ATTACH_SRC, join(OUT, IMG_OUT), { recursive: true });
 

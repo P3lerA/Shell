@@ -11,9 +11,9 @@
 # The vault's root is the wiki, so every note in it is published except what
 # starts with `_` (_miscellaneous, _scripts, ...) or `.` (.obsidian), and what
 # .shellignore in the root lists: one path per line, relative to the root.
-# Only notes cross over. The images they embed are looked up by file name
-# anywhere in the vault (e.g. _image/attachment/) and copied into
-# SoD/_attachments/; any other file stays in the vault.
+# Only notes cross over. What they pull in by name is looked up anywhere in
+# the vault and comes along: other notes (![[note]], {/random{note}}) into
+# SoD/_includes/, images into SoD/_attachments/. Any other file stays put.
 #
 # Each publish also leaves the whole vault, private parts included, as a
 # time-named archive in BACKUPS.
@@ -40,6 +40,32 @@ mkdir -p "$DEST"
 rsync -a --delete --delete-excluded --prune-empty-dirs \
   --exclude '.*' --exclude '_*' --exclude-from=<(ignored) \
   --include '*/' --include '*.md' --exclude '*' "$VAULT/" "$DEST/"
+
+# Notes that the published ones pull in by name, ![[note]] and
+# {/random{note}}, wherever they live, and whatever those pull in in turn.
+# Naming a note this way publishes all of it.
+refs() {
+  {
+    grep -rhoE '!\[\[[^]|#]+' --include='*.md' "$DEST" | sed 's/^!\[\[//' || true
+    grep -rhoiE '\{/random\{[^{}]+' --include='*.md' "$DEST" \
+      | sed -E 's/^\{\/[A-Za-z]+\{[[:space:]]*(\[\[)?//; s/[]|#].*$//' || true
+  } | sed -E 's|.*/||; s/[[:space:]]+$//' | sort -u
+}
+rm -rf "$DEST/_includes"
+mkdir -p "$DEST/_includes"
+more=1
+while [ -n "$more" ]; do
+  more=
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    [ -z "$(find "$DEST" -type f -name "$name.md" -print -quit)" ] || continue   # published, or brought along already
+    src=$(find "$VAULT" -path "$VAULT/.obsidian" -prune -o -type f -name "$name.md" -print -quit)
+    [ -n "$src" ] || continue                                                      # an image, or a name that is nowhere
+    cp "$src" "$DEST/_includes/$name.md"
+    more=1
+  done < <(refs)
+done
+rmdir "$DEST/_includes" 2>/dev/null || true
 
 # Embedded images: ![[name.png]] / ![[dir/name.png|alt]] and ![alt](dir/name.png).
 rm -rf "$DEST/_attachments"
