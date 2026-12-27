@@ -159,6 +159,7 @@ function toEntry(path: string, title: string, slug: string[]): Entry {
     title,
     zhTitle: firstAlias(fm['aliases']),
     stat: stat === 'Auto Translated' || stat === 'Reviewed' ? (stat as Stat) : undefined,
+    date: str(fm['date']),
     etymology: { en: str(fm['etymology.en']), zh: str(fm['etymology.zh']) },
     tentative: { en: fm['name_tentative.en'] === true, zh: fm['name_tentative.zh'] === true },
     body: { en, zh },
@@ -268,9 +269,28 @@ function resolveImages(md: string): string {
     `![${alt}](${encodeURI(`/${IMG_OUT}/${basename(decodeURI(src.replace(/^<|>$/g, '')))}`)})`);
 }
 
-async function renderMd(md: string, index: Map<string, string>, dangling: Set<string>): Promise<string> {
+/** `{{recent}}` in a note is every dated note in the vault (the blog's carry
+ *  `date`), newest first, one contents line each: title, leader, date.
+ *  `{{recent:3}}` stops after three. */
+const RECENT = /\{\{\s*recent\s*(?::\s*(\d+)\s*)?\}\}/gi;
+
+function expandRecent(md: string, dated: Entry[]): string {
+  return md.replace(RECENT, (_, n?: string) => dated
+    .slice(0, n ? Number(n) : undefined)
+    .map(e => `<a href="${urlOf(e)}">${escapeHtml(e.title)}</a><time datetime="${escapeHtml(e.date!)}">${escapeHtml(e.date!)}</time>`)
+    .join('\n\n'));
+}
+
+/** What rendering a note needs to know about the rest of the vault. */
+interface Vault {
+  index: Map<string, string>;
+  dangling: Set<string>;
+  dated: Entry[];
+}
+
+async function renderMd(md: string, v: Vault): Promise<string> {
   if (!md.trim()) return '';
-  return marked.parse(resolveImages(resolveLinks(md, index, dangling)), { breaks: true });
+  return marked.parse(resolveImages(resolveLinks(expandRecent(md, v.dated), v.index, v.dangling)), { breaks: true });
 }
 
 const THEME_BTN = `<button class="theme-toggle" aria-label="Toggle theme"></button>`;
@@ -339,14 +359,14 @@ function buildEntryContent(e: Entry, enHtml: string, zhHtml: string): string {
 async function renderEntry(
   e: Entry,
   ancestors: Entry[],
-  index: Map<string, string>,
-  dangling: Set<string>,
+  v: Vault,
 ): Promise<void> {
-  const enHtml = await renderMd(e.body.en, index, dangling);
-  const zhHtml = await renderMd(e.body.zh, index, dangling);
+  const enHtml = await renderMd(e.body.en, v);
+  const zhHtml = await renderMd(e.body.zh, v);
 
   const filled = fillTemplate(ENTRY_TEMPLATE, {
     title: escapeHtml(e.title),
+    depth: String(e.slug.length),      // 0 is home; the stylesheet lays that page out differently
     breadcrumb: breadcrumb(ancestors, e, zhHtml !== ''),
     content: buildEntryContent(e, enHtml, zhHtml),
   });
@@ -369,8 +389,11 @@ async function main(): Promise<void> {
 
   const root = toEntry(rootNote, ROOT_NOTE.slice(0, -3), []);
   root.children = readTree(VAULT, [], ROOT_NOTE);
-  const index = buildIndex([root]);
-  const dangling = new Set<string>();
+  const dated: Entry[] = [];
+  const collect = (es: Entry[]): void => es.forEach(e => { if (e.date) dated.push(e); collect(e.children); });
+  collect([root]);
+  dated.sort((a, b) => b.date!.localeCompare(a.date!));
+  const v: Vault = { index: buildIndex([root]), dangling: new Set<string>(), dated };
 
   const attachments = new Set<string>();
   copyAttachments(VAULT, attachments);
@@ -379,7 +402,7 @@ async function main(): Promise<void> {
   let count = 0;
   async function walk(entries: Entry[], ancestors: Entry[]): Promise<void> {
     for (const e of entries) {
-      await renderEntry(e, ancestors, index, dangling);
+      await renderEntry(e, ancestors, v);
       count++;
       await walk(e.children, [...ancestors, e]);
     }
@@ -388,9 +411,9 @@ async function main(): Promise<void> {
   console.log(`${count} notes from ${VAULT} -> ${OUT}/`);
   if (attachments.size > 0) console.log(`Attachments: ${attachments.size} copied to ${OUT}/${IMG_OUT}/.`);
 
-  if (dangling.size > 0) {
-    console.log(`\n${dangling.size} dangling link(s), rendered as plain text:`);
-    for (const name of [...dangling].sort()) console.log(`   [[${name}]]`);
+  if (v.dangling.size > 0) {
+    console.log(`\n${v.dangling.size} dangling link(s), rendered as plain text:`);
+    for (const name of [...v.dangling].sort()) console.log(`   [[${name}]]`);
   }
 }
 

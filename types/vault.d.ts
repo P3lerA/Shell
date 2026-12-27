@@ -10,6 +10,7 @@ export interface Entry {
   title: string;                           /* en title — the note's filename */
   zhTitle?: string;                        /* aliases[0] */
   stat?: Stat;                             /* frontmatter `stat.en` */
+  date?: string;                           /* frontmatter `date`, 'YYYY-MM-DD'; the blog's notes carry one */
   etymology: { en?: string; zh?: string };
   tentative: { en?: boolean; zh?: boolean }; /* frontmatter `name_tentative.*` */
   body: { en: string; zh: string };        /* raw markdown of each :::lang block */

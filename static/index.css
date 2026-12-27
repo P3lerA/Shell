@@ -98,6 +98,30 @@ hr {
 /* lists written in a note get their markers back; the reset is for chrome */
 main :is(ul, ol):not([class]) { padding-left: 1.4rem; list-style: revert; }
 
+/* a contents line: title, dotted leader, date -- what {{recent}} writes */
+p:has(> time) { display: flex; align-items: baseline; }
+p > time {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  color: var(--muted);
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+p > time::before {
+  content: '';
+  flex: 1;
+  margin: 0 0.7rem;
+  border-bottom: 1px dotted var(--muted);
+}
+
+/* home (depth 0): the note's own first `---` is the rule under the header,
+   so the template's is dropped, and the links the note puts before it
+   spread out into a row */
+[data-depth="0"] body > hr { display: none; }
+[data-depth="0"] main p:not(hr ~ p) a { margin-right: 0.75rem; }
+
 .theme-toggle {
   width: 0.7rem;
   height: 0.7rem;
