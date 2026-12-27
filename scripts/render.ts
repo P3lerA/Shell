@@ -242,11 +242,20 @@ function resolveImages(md: string): string {
 
 type Lang = 'en' | 'zh';
 
+/** A post is a note that carries a `date` and is not a folder. Its page says
+ *  the day, and `{/recent}` lists it; a folder of posts is a series. */
+const isPost = (e: Entry): boolean => !!e.date && e.children.length === 0;
+/** The day only: the time of day in a note's `date` sorts, and is not shown. */
+const dayOf = (e: Entry): string => escapeHtml(e.date!.slice(0, 10));
+
 /** What rendering a note needs to know about the rest of the vault. */
 interface Vault {
   index: Map<string, string>;
   dangling: Set<string>;
+  /** The posts, newest first. */
   dated: Entry[];
+  /** Every published note by its URL. */
+  at: Map<string, Entry>;
   /** Every note's text by name: the published ones and the included ones. */
   texts: Map<string, Entry['body']>;
 }
@@ -280,9 +289,12 @@ const toHtml = (md: string, v: Vault): string =>
 
 /** Directives, after LaTeX: `{/name}` or `{/name{argument}}`.
  *
- *  `{/recent}`       every dated note in the vault (the blog's carry `date`),
+ *  `{/recent}`       the posts under the folder the note speaks for (its own
+ *                    if it is a folder's note, else the one it sits in),
  *                    newest first, one contents line each: title, leader,
- *                    date. `{/recent{3}}` stops after three.
+ *                    day. The loose ones come first, then each subfolder as
+ *                    a series under its own `##` heading. `{/recent{3}}` is
+ *                    just the newest three, with no headings.
  *  `{/random{Lib}}`  one entry of the note Lib, drawn again on every visit.
  *                    Lib is an ordinary note in which each paragraph is an
  *                    entry; rules and headings are skipped. Every entry goes
@@ -292,16 +304,34 @@ const DIRECTIVE = /\{\/(\w+)(?:\{([^{}]*)\})?\}/g;
 const DRAW = '<script>(c=>{const i=Math.random()*c.length|0;[...c].forEach((e,k)=>e.hidden=k!==i)})' +
   '(document.currentScript.previousElementSibling.children)</script>';
 
-function expandDirectives(md: string, lang: Lang, v: Vault): string {
+function expandDirectives(md: string, lang: Lang, v: Vault, here: Entry): string {
   // blank lines around what a directive writes: it is its own block even when
   // the note has text on the line right above or below it
   const block = (html: string): string => `\n\n${html}\n\n`;
   return md.replace(DIRECTIVE, (whole, name: string, arg = '') => {
     if (name.toLowerCase() === 'recent') {
-      return block(v.dated
-        .slice(0, parseInt(arg, 10) || undefined)
-        .map(e => `<a href="${urlOf(e)}">${escapeHtml(e.title)}</a><time datetime="${escapeHtml(e.date!)}">${escapeHtml(e.date!)}</time>`)
-        .join('\n\n'));
+      const base = here.children.length ? urlOf(here) : urlOf(here).replace(/[^/]+\/$/, '');
+      const posts = v.dated.filter(e => urlOf(e).startsWith(base) && e !== here);
+      const link = (e: Entry): string =>
+        `<a href="${urlOf(e)}">${escapeHtml(lang === 'zh' && e.zhTitle ? e.zhTitle : e.title)}</a>`;
+      const lines = (es: Entry[]): string =>
+        es.map(e => `${link(e)}<time datetime="${dayOf(e)}">${dayOf(e)}</time>`).join('\n\n');
+      const count = parseInt(arg, 10);
+      if (count) return block(lines(posts.slice(0, count)));
+
+      // one segment below `base` is a loose post; more, and the first names its series
+      const series = new Map<string, Entry[]>();
+      for (const e of posts) {
+        const rest = urlOf(e).slice(base.length).split('/');
+        const key = rest.length > 2 ? `${base}${rest[0]}/` : '';
+        series.set(key, [...(series.get(key) ?? []), e]);
+      }
+      const loose = series.get('') ?? [];
+      series.delete('');
+      return block([
+        lines(loose),
+        ...[...series].map(([url, es]) => `## ${link(v.at.get(url)!)}\n\n${lines(es)}`),
+      ].filter(Boolean).join('\n\n'));
     }
     if (name.toLowerCase() === 'random') {
       const lib = arg.replace(/^\s*\[\[|\]\]\s*$/g, '').split('|')[0]!.trim();
@@ -322,9 +352,9 @@ function expandDirectives(md: string, lang: Lang, v: Vault): string {
   });
 }
 
-function renderMd(md: string, lang: Lang, v: Vault): string {
+function renderMd(md: string, lang: Lang, v: Vault, here: Entry): string {
   if (!md.trim()) return '';
-  return toHtml(expandDirectives(expandEmbeds(md, lang, v), lang, v), v);
+  return toHtml(expandDirectives(expandEmbeds(md, lang, v), lang, v, here), v);
 }
 
 const THEME_BTN = `<button class="theme-toggle" aria-label="Toggle theme"></button>`;
@@ -378,7 +408,7 @@ function buildEntryContent(e: Entry, enHtml: string, zhHtml: string): string {
     enNotes.push(line('This entry is a stub — nothing has been written here yet.'));
   }
 
-  const parts: string[] = [];
+  const parts: string[] = isPost(e) ? [`<time class="date" datetime="${dayOf(e)}">${dayOf(e)}</time>`] : [];
   if (hasZh) {
     if (enNotes.length > 0) parts.push(`<blockquote class="notes" data-show-lang="en">${enNotes.join('')}</blockquote>`);
     if (zhNotes.length > 0) parts.push(`<blockquote class="notes" data-show-lang="zh">${zhNotes.join('')}</blockquote>`);
@@ -397,8 +427,8 @@ async function renderEntry(
   ancestors: Entry[],
   v: Vault,
 ): Promise<void> {
-  const enHtml = renderMd(e.body.en, 'en', v);
-  const zhHtml = renderMd(e.body.zh, 'zh', v);
+  const enHtml = renderMd(e.body.en, 'en', v, e);
+  const zhHtml = renderMd(e.body.zh, 'zh', v, e);
 
   const filled = fillTemplate(ENTRY_TEMPLATE, {
     title: escapeHtml(e.title),
@@ -432,14 +462,16 @@ async function main(): Promise<void> {
     const { en, zh } = parseNote(join(INCLUDE_SRC, f));
     texts.set(f.slice(0, -3), { en, zh });
   }
+  const at = new Map<string, Entry>();
   const collect = (es: Entry[]): void => es.forEach(e => {
     texts.set(e.title, e.body);
-    if (e.date) dated.push(e);
+    at.set(urlOf(e), e);
+    if (isPost(e)) dated.push(e);
     collect(e.children);
   });
   collect([root]);
   dated.sort((a, b) => b.date!.localeCompare(a.date!));
-  const v: Vault = { index: buildIndex([root]), dangling: new Set<string>(), dated, texts };
+  const v: Vault = { index: buildIndex([root]), dangling: new Set<string>(), dated, at, texts };
 
   if (existsSync(ATTACH_SRC)) cpSync(ATTACH_SRC, join(OUT, IMG_OUT), { recursive: true });
 

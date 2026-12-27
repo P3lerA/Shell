@@ -116,6 +116,15 @@ p > time::before {
   border-bottom: 1px dotted var(--muted);
 }
 
+/* a post says which day it is from, under the rule */
+time.date {
+  display: block;
+  margin-bottom: 0.8rem;
+  color: var(--muted);
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+
 /* home (depth 0): the note's own first `---` is the rule under the header,
    so the template's is dropped, and the links the note puts before it
    spread out into a row */
