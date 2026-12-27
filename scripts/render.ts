@@ -15,30 +15,26 @@
  * `:::lang zh` blocks; `[[wikilinks]]` resolve through a filename + alias
  * index. A page lists its children only if its note links to them.
  *
- * VAULT points at the vault root (default `SoD`, the copy committed to this
- * repo). Point it at the live vault to preview unpublished edits:
- *   VAULT=~/Library/Mobile\ Documents/iCloud~md~obsidian/Documents/SoT npm run dev
+ * VAULT is the folder to read: by default `SoD`, the copy of the vault that
+ * publish.sh commits to this repo, which is what Vercel builds. It is never
+ * the live vault: `npm run dev` (publish.sh --dry) mirrors that the way a
+ * publish would and renders the mirror.
  *
  * Run:  npm run render
  */
 
 import {
-  copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync,
+  cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync,
 } from 'node:fs';
-import { homedir } from 'node:os';
-import { basename, join, relative } from 'node:path';
+import { basename, join } from 'node:path';
 import { marked } from 'marked';
 import { parse as parseYaml } from 'yaml';
 import type { Entry, Stat } from '../types/vault.js';
 
 // === paths ===
-/** The committed copy when there is one (that is what Vercel builds), else the
- *  live vault, so `npm run dev` previews what Obsidian has right now. */
-const VAULT = process.env.VAULT
-  ?? ['SoD', join(homedir(), 'Library', 'Mobile Documents', 'iCloud~md~obsidian', 'Documents', 'SoT')].find(existsSync)
-  ?? 'SoD';
-/** Images the published notes embed, gathered from the unpublished folders
- *  (`_image/` and the like) by publish.sh. Hidden, so it is not an entry. */
+const VAULT = process.env.VAULT ?? 'SoD';
+/** The images the notes embed, gathered by publish.sh from wherever they
+ *  live in the vault. Hidden, so it is not an entry. */
 const ATTACH_SRC = join(VAULT, '_attachments');
 
 /** The note of the vault's root folder, which has no name of its own to follow. */
@@ -80,21 +76,10 @@ function fillTemplate(template: string, vars: Record<string, string>): string {
   return out;
 }
 
-/** `.shellignore` in the vault's root: more paths to keep unpublished, one per
- *  line, relative to the root. publish.sh never copies them, so this only
- *  matters when VAULT is the live vault.
- *  shortcut: exact paths only, add a glob matcher when a pattern is needed. */
-const IGNORE_FILE = join(VAULT, '.shellignore');
-const IGNORED = new Set(
-  (existsSync(IGNORE_FILE) ? readFileSync(IGNORE_FILE, 'utf8') : '')
-    .split('\n')
-    .map(l => l.trim().replace(/^\/+|\/+$/g, ''))
-    .filter(l => l && !l.startsWith('#')),
-);
-
-/** `_foo` is unpublished, `.obsidian` is Obsidian's own, and `.shellignore` names the rest. */
-const isHidden = (dir: string, name: string): boolean =>
-  name.startsWith('_') || name.startsWith('.') || IGNORED.has(relative(VAULT, join(dir, name)));
+/** `_foo` is unpublished and `.obsidian` is Obsidian's own. publish.sh leaves
+ *  both out of the copy, along with what `.shellignore` lists and every file
+ *  that is not a note; this is for `_attachments`, which it puts in. */
+const isHidden = (name: string): boolean => name.startsWith('_') || name.startsWith('.');
 
 // === note parsing ===
 interface Note {
@@ -174,7 +159,7 @@ function readTree(dir: string, segs: string[], selfNote: string | null): Entry[]
     .sort((a, b) => a.name.localeCompare(b.name));
 
   for (const item of items) {
-    if (isHidden(dir, item.name) || item.name === selfNote) continue;
+    if (isHidden(item.name) || item.name === selfNote) continue;
     const path = join(dir, item.name);
 
     if (item.isDirectory()) {
@@ -199,23 +184,6 @@ function blankEntry(title: string, slug: string[]): Entry {
   return {
     slug, title, etymology: {}, tentative: {}, body: { en: '', zh: '' }, children: [],
   };
-}
-
-/** Attachments live beside the notes; flatten them into /_images/. */
-function copyAttachments(dir: string, into: Set<string>): void {
-  for (const item of readdirSync(dir, { withFileTypes: true })) {
-    if (isHidden(dir, item.name)) continue;
-    const path = join(dir, item.name);
-    if (item.isDirectory()) copyAttachments(path, into);
-    else if (!item.name.endsWith('.md')) {
-      if (into.has(item.name)) {
-        console.warn(`  ! two attachments named ${item.name} — the later one wins`);
-      }
-      ensureDir(join(OUT, IMG_OUT));
-      copyFileSync(path, join(OUT, IMG_OUT, item.name));
-      into.add(item.name);
-    }
-  }
 }
 
 // === links ===
@@ -395,9 +363,7 @@ async function main(): Promise<void> {
   dated.sort((a, b) => b.date!.localeCompare(a.date!));
   const v: Vault = { index: buildIndex([root]), dangling: new Set<string>(), dated };
 
-  const attachments = new Set<string>();
-  copyAttachments(VAULT, attachments);
-  if (existsSync(ATTACH_SRC)) copyAttachments(ATTACH_SRC, attachments);
+  if (existsSync(ATTACH_SRC)) cpSync(ATTACH_SRC, join(OUT, IMG_OUT), { recursive: true });
 
   let count = 0;
   async function walk(entries: Entry[], ancestors: Entry[]): Promise<void> {
@@ -409,7 +375,6 @@ async function main(): Promise<void> {
   }
   await walk([root], []);
   console.log(`${count} notes from ${VAULT} -> ${OUT}/`);
-  if (attachments.size > 0) console.log(`Attachments: ${attachments.size} copied to ${OUT}/${IMG_OUT}/.`);
 
   if (v.dangling.size > 0) {
     console.log(`\n${v.dangling.size} dangling link(s), rendered as plain text:`);
