@@ -4,8 +4,21 @@
 button { font: inherit; cursor: pointer; }
 img { max-width: 100%; display: block; }
 
+/* The Song that Chinese is set in: the site's own cut of Noto Serif SC, made
+   by render.ts from the characters the pages use. The system's Song is too
+   thin beside Georgia; this one at 500 has Georgia's colour, and Georgia,
+   having no 500, stays regular. Only pages that show Chinese fetch it. */
+@font-face {
+  font-family: 'Song';
+  src: url('/song.woff2') format('woff2');
+  font-weight: 500 700;
+  font-display: swap;
+  unicode-range: U+2E80-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF;
+}
+
 :root {
-  font-family: Georgia, 'Times New Roman', 'Source Han Serif SC', 'Noto Serif SC', 'Songti SC', serif;
+  font-family: Georgia, 'Times New Roman', 'Song', 'Source Han Serif SC', 'Noto Serif SC', 'Songti SC', serif;
+  font-weight: 500;
   color-scheme: light;
   --bg:             #F4ECD8;
   --fg:             #1A1A2E;

@@ -28,6 +28,7 @@ import {
 } from 'node:fs';
 import { basename, join } from 'node:path';
 import { marked } from 'marked';
+import subsetFont from 'subset-font';
 import { parse as parseYaml } from 'yaml';
 import type { Entry, Stat } from '../types/vault.js';
 
@@ -45,6 +46,10 @@ const ROOT_NOTE = 'shell.md';
 
 const OUT = 'dist';
 const IMG_OUT = '_images';       // underscored, so no entry's path can collide with it
+
+/** The Song that Chinese is set in: Noto Serif SC, all 25 MB of it. The site
+ *  ships a cut of it, with only the characters its pages use. */
+const FONT_SRC = 'fonts/NotoSerifSC-VF.ttf';
 
 const ENTRY_TEMPLATE = readFileSync('templates/entry.html', 'utf8');
 
@@ -258,6 +263,8 @@ interface Vault {
   at: Map<string, Entry>;
   /** Every note's text by name: the published ones and the included ones. */
   texts: Map<string, Entry['body']>;
+  /** Every character past ASCII that some page shows: what the font is cut to. */
+  used: Set<string>;
 }
 
 /** A note's text in `lang`, or in its other language when that side is empty. */
@@ -437,6 +444,8 @@ async function renderEntry(
     content: buildEntryContent(e, enHtml, zhHtml),
   });
 
+  for (const ch of filled) if (ch > '\x7f') v.used.add(ch);
+
   const outDir = join(OUT, ...e.slug);
   ensureDir(outDir);
   writeFileSync(join(outDir, 'index.html'), filled);
@@ -471,7 +480,7 @@ async function main(): Promise<void> {
   });
   collect([root]);
   dated.sort((a, b) => b.date!.localeCompare(a.date!));
-  const v: Vault = { index: buildIndex([root]), dangling: new Set<string>(), dated, at, texts };
+  const v: Vault = { index: buildIndex([root]), dangling: new Set<string>(), dated, at, texts, used: new Set<string>() };
 
   if (existsSync(ATTACH_SRC)) cpSync(ATTACH_SRC, join(OUT, IMG_OUT), { recursive: true });
 
@@ -485,6 +494,15 @@ async function main(): Promise<void> {
   }
   await walk([root], []);
   console.log(`${count} notes from ${VAULT} -> ${OUT}/`);
+
+  // one font file for the whole site, in the two weights the stylesheet asks
+  // for: 500 for text, where it has the colour of Georgia, and 700 for bold
+  const song = await subsetFont(readFileSync(FONT_SRC), [...v.used].sort().join(''), {
+    targetFormat: 'woff2',
+    variationAxes: { wght: { min: 500, max: 700 } },
+  });
+  writeFileSync(join(OUT, 'song.woff2'), song);
+  console.log(`Song: ${v.used.size} characters, ${Math.round(song.length / 1024)} KB`);
 
   if (v.dangling.size > 0) {
     console.log(`\n${v.dangling.size} dangling link(s), rendered as plain text:`);
