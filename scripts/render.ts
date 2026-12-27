@@ -283,12 +283,15 @@ const DRAW = '<script>(c=>{const i=Math.random()*c.length|0;[...c].forEach((e,k)
   '(document.currentScript.previousElementSibling.children)</script>';
 
 function expandDirectives(md: string, lang: Lang, v: Vault): string {
+  // blank lines around what a directive writes: it is its own block even when
+  // the note has text on the line right above or below it
+  const block = (html: string): string => `\n\n${html}\n\n`;
   return md.replace(DIRECTIVE, (whole, name: string, arg = '') => {
     if (name.toLowerCase() === 'recent') {
-      return v.dated
+      return block(v.dated
         .slice(0, parseInt(arg, 10) || undefined)
         .map(e => `<a href="${urlOf(e)}">${escapeHtml(e.title)}</a><time datetime="${escapeHtml(e.date!)}">${escapeHtml(e.date!)}</time>`)
-        .join('\n\n');
+        .join('\n\n'));
     }
     if (name.toLowerCase() === 'random') {
       const lib = arg.replace(/^\s*\[\[|\]\]\s*$/g, '').split('|')[0]!.trim();
@@ -303,7 +306,7 @@ function expandDirectives(md: string, lang: Lang, v: Vault): string {
         .filter(e => e && !/^(-{3,}|\*{3,}|#{1,6}\s.*)$/.test(e));
       // kept on one line, so Markdown takes all of it as one block of HTML
       const divs = entries.map((e, i) => `<div${i ? ' hidden' : ''}>${toHtml(e, v).replace(/\n/g, ' ')}</div>`);
-      return `<div class="random">${divs.join('')}</div>${DRAW}`;
+      return block(`<div class="random">${divs.join('')}</div>${DRAW}`);
     }
     return whole;
   });
