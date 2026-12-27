@@ -267,10 +267,12 @@ const LANG_BTN =
   `<span data-show-lang="en">ZH</span><span data-show-lang="zh">EN</span></button>`;
 
 // === breadcrumb ===
-/** The note's real path. `ancestors` starts at the root, which is written `~`. */
+/** The note's real path. `ancestors` starts at the root, which is written `~`;
+ *  home writes its own `~` too, so the trail line (and the language switch on
+ *  it) sits the same on every page. */
 function breadcrumb(ancestors: Entry[], leaf: Entry, hasZh: boolean): string {
   const parts: string[] = [];
-  for (const a of ancestors) {
+  for (const a of leaf.slug.length ? ancestors : [leaf]) {
     const enT = a.slug.length ? escapeHtml(a.title) : '~';
     const zhT = a.slug.length && a.zhTitle ? escapeHtml(a.zhTitle) : enT;
     parts.push(hasZh && zhT !== enT
