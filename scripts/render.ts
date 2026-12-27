@@ -293,7 +293,7 @@ const toHtml = (md: string, v: Vault): string =>
  *                    if it is a folder's note, else the one it sits in),
  *                    newest first, one contents line each: title, leader,
  *                    day. The loose ones come first, then each subfolder as
- *                    a series under its own `##` heading. `{/recent{3}}` is
+ *                    a series under a heading of its name. `{/recent{3}}` is
  *                    just the newest three, with no headings.
  *  `{/random{Lib}}`  one entry of the note Lib, drawn again on every visit.
  *                    Lib is an ordinary note in which each paragraph is an
@@ -312,12 +312,14 @@ function expandDirectives(md: string, lang: Lang, v: Vault, here: Entry): string
     if (name.toLowerCase() === 'recent') {
       const base = here.children.length ? urlOf(here) : urlOf(here).replace(/[^/]+\/$/, '');
       const posts = v.dated.filter(e => urlOf(e).startsWith(base) && e !== here);
-      const link = (e: Entry): string =>
-        `<a href="${urlOf(e)}">${escapeHtml(lang === 'zh' && e.zhTitle ? e.zhTitle : e.title)}</a>`;
-      const lines = (es: Entry[]): string =>
-        es.map(e => `${link(e)}<time datetime="${dayOf(e)}">${dayOf(e)}</time>`).join('\n\n');
+      const name = (e: Entry): string => escapeHtml(lang === 'zh' && e.zhTitle ? e.zhTitle : e.title);
+      const lines = (es: Entry[]): string => es
+        .map(e => `<p><a href="${urlOf(e)}">${name(e)}</a><time datetime="${dayOf(e)}">${dayOf(e)}</time></p>`)
+        .join('');
+      // one line of HTML; the stylesheet keeps an empty line above it and above each series
+      const list = (inner: string): string => block(`<div class="recent">${inner}</div>`);
       const count = parseInt(arg, 10);
-      if (count) return block(lines(posts.slice(0, count)));
+      if (count) return list(lines(posts.slice(0, count)));
 
       // one segment below `base` is a loose post; more, and the first names its series
       const series = new Map<string, Entry[]>();
@@ -328,10 +330,7 @@ function expandDirectives(md: string, lang: Lang, v: Vault, here: Entry): string
       }
       const loose = series.get('') ?? [];
       series.delete('');
-      return block([
-        lines(loose),
-        ...[...series].map(([url, es]) => `## ${link(v.at.get(url)!)}\n\n${lines(es)}`),
-      ].filter(Boolean).join('\n\n'));
+      return list(lines(loose) + [...series].map(([url, es]) => `<h2>${name(v.at.get(url)!)}</h2>${lines(es)}`).join(''));
     }
     if (name.toLowerCase() === 'random') {
       const lib = arg.replace(/^\s*\[\[|\]\]\s*$/g, '').split('|')[0]!.trim();
@@ -433,6 +432,7 @@ async function renderEntry(
   const filled = fillTemplate(ENTRY_TEMPLATE, {
     title: escapeHtml(e.title),
     depth: String(e.slug.length),      // 0 is home; the stylesheet lays that page out differently
+    kind: isPost(e) ? 'post' : 'page', // and a post reads differently from an archive page
     breadcrumb: breadcrumb(ancestors, e, zhHtml !== ''),
     content: buildEntryContent(e, enHtml, zhHtml),
   });
