@@ -265,8 +265,18 @@ function expandEmbeds(md: string, lang: Lang, v: Vault, depth = 0): string {
   });
 }
 
+/** Emphasis as it is written in Chinese. CommonMark pairs stars by the
+ *  spaces and letters around them and Chinese has punctuation there instead
+ *  ("**“你好”**然后" stays literal), so they are paired here, leniently and
+ *  within a line, before Markdown sees them.
+ *  shortcut: stars inside code are paired too, skip code once the vault has any. */
+const emphasize = (md: string): string => md
+  .replace(/(?<![\\*])\*\*\*(?=[^\s*])([^\n]*?[^\s*])\*\*\*(?!\*)/g, '<em><strong>$1</strong></em>')
+  .replace(/(?<![\\*])\*\*(?=[^\s*])([^\n]*?[^\s*])\*\*(?!\*)/g, '<strong>$1</strong>')
+  .replace(/(?<![\\*])\*(?=[^\s*])([^\n*]*?[^\s*])\*(?!\*)/g, '<em>$1</em>');
+
 const toHtml = (md: string, v: Vault): string =>
-  marked.parse(resolveImages(resolveLinks(md, v.index, v.dangling)), { breaks: true, async: false }) as string;
+  marked.parse(emphasize(resolveImages(resolveLinks(md, v.index, v.dangling))), { breaks: true, async: false }) as string;
 
 /** Directives, after LaTeX: `{/name}` or `{/name{argument}}`.
  *
