@@ -33,7 +33,9 @@ if [ -n "$DRY" ]; then DEST=$(mktemp -d); else git pull --rebase -q; fi
 
 ignored() {
   [ -f "$VAULT/.shellignore" ] || return 0
-  sed -E '/^[[:space:]]*(#|$)/d; s/[[:space:]]+$//; s|^/*|/|' "$VAULT/.shellignore"
+  # awk, not sed: it ends the last line with a newline even when the file does
+  # not, and rsync silently drops a rule that has none
+  awk '{ sub(/[[:space:]]+$/, "") } /^[[:space:]]*(#|$)/ { next } { sub(/^\/*/, "/"); print }' "$VAULT/.shellignore"
 }
 mkdir -p "$DEST"
 # --delete-excluded: a note added to .shellignore later leaves the repo too
