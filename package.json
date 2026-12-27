@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && npm run render",
+    "loc": "n=$(git ls-files -co --exclude-standard -z '*.ts' '*.js' '*.css' '*.sh' | xargs -0 grep -hs '[^[:space:]]' | wc -l); echo source lines: $n / 2000; [ $n -gt 0 ] && [ $n -le 2000 ]",
+    "build": "npm run loc && tsc --noEmit && npm run render",
     "render": "tsx scripts/render.ts",
-    "dev": "npm run render && serve . -p 3000"
+    "dev": "npm run render && serve dist -p 3000"
   },
   "dependencies": {
     "marked": "^14.1.4",

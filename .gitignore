@@ -8,6 +8,3 @@ dist/
 *.log
 *.tsbuildinfo
 /.scripts
-/ragriff/
-/post/
-/images/

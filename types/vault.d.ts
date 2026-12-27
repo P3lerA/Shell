@@ -3,10 +3,10 @@
 
 export type Stat = 'Auto Translated' | 'Reviewed';
 
-/** One wiki note. `Foo/Foo.md` is the note for folder `Foo`; the rest of
+/** One note. `Foo/Foo.md` is the note for folder `Foo`; the rest of
  *  that folder are its children. */
 export interface Entry {
-  slug: string[];                          /* URL segments under /ragriff/ */
+  slug: string[];                          /* URL segments; [] is the root */
   title: string;                           /* en title — the note's filename */
   zhTitle?: string;                        /* aliases[0] */
   stat?: Stat;                             /* frontmatter `stat.en` */
@@ -14,11 +14,4 @@ export interface Entry {
   tentative: { en?: boolean; zh?: boolean }; /* frontmatter `name_tentative.*` */
   body: { en: string; zh: string };        /* raw markdown of each :::lang block */
   children: Entry[];
-}
-
-export interface Post {
-  slug: string;
-  title: string;
-  date: string;                            /* ISO 'YYYY-MM-DD'; frontmatter `date`, else file mtime */
-  body: string;                            /* single-language, no :::lang blocks */
 }

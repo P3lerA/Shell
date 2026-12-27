@@ -1,60 +1,53 @@
 /**
  * scripts/render.ts
  *
- * Walk the Obsidian vault and produce the static site:
- *   ragriff/<folder-path>/index.html   (per wiki entry)
- *   ragriff/index.html                 (wiki landing)
- *   post/<slug>/index.html             (per blog post)
- *   post/index.html                    (blog list)
- *   index.html                         (home)
+ * Turn the Obsidian vault into the static site, in dist/. The site *is* the
+ * vault: a note's URL and its breadcrumb are its path, and nothing exists on
+ * the site that is not a note.
  *
- * There is no manifest: the folder layout *is* the tree. `Foo/Foo.md` is the
- * note for folder `Foo` and the rest of that folder are its children; a note
- * carries both languages in `:::lang en` / `:::lang zh` blocks; `[[wikilinks]]`
- * resolve through a filename + alias index.
+ *   shell.md                 ->  /                  (the root's own note: home)
+ *   Lore/Lore.md             ->  /lore/
+ *   Lore/Mana.md             ->  /lore/mana/
+ *
+ * There is no manifest: the folder layout *is* the tree, minus `_foo` and
+ * `.foo`. `Foo/Foo.md` is the note for folder `Foo` and the rest of that
+ * folder are its children; a note carries both languages in `:::lang en` /
+ * `:::lang zh` blocks; `[[wikilinks]]` resolve through a filename + alias
+ * index. A page lists its children only if its note links to them.
  *
  * VAULT points at the vault root (default `SoD`, the copy committed to this
  * repo). Point it at the live vault to preview unpublished edits:
- *   VAULT=~/Documents/SoD npm run dev
+ *   VAULT=~/Library/Mobile\ Documents/iCloud~md~obsidian/Documents/SoT npm run dev
  *
  * Run:  npm run render
  */
 
 import {
-  copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
+  copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { marked } from 'marked';
 import { parse as parseYaml } from 'yaml';
-import type { Entry, Post, Stat } from '../types/vault.js';
+import type { Entry, Stat } from '../types/vault.js';
 
 // === paths ===
 /** The committed copy when there is one (that is what Vercel builds), else the
  *  live vault, so `npm run dev` previews what Obsidian has right now. */
 const VAULT = process.env.VAULT
-  ?? ['SoD', join(homedir(), 'Documents', 'SoD')].find(existsSync)
+  ?? ['SoD', join(homedir(), 'Library', 'Mobile Documents', 'iCloud~md~obsidian', 'Documents', 'SoT')].find(existsSync)
   ?? 'SoD';
-/** The wiki half: `Archive/` (named `Ragriff/` before 2026-10-25). */
-const WIKI_SRC = ['Archive', 'Ragriff'].map(d => join(VAULT, d)).find(existsSync) ?? join(VAULT, 'Archive');
-const POST_SRC = join(VAULT, 'BlogPosts');
+/** Images the published notes embed, gathered from the unpublished folders
+ *  (`_image/` and the like) by publish.sh. Hidden, so it is not an entry. */
+const ATTACH_SRC = join(VAULT, '_attachments');
 
-/** Images the published notes embed, gathered from anywhere in the vault by
- *  publish.sh (they may live in unpublished folders like `_image/`). */
-const ATTACH_SRC = join(VAULT, 'Attachments');
+/** The note of the vault's root folder, which has no name of its own to follow. */
+const ROOT_NOTE = 'shell.md';
 
-/** The novel. A published top-level folder like the other two. */
-const STORY_SRC = join(VAULT, 'Story');
-
-const RAGRIFF_OUT = 'ragriff';
-const ARCHIVE = 'archive';       // the wiki half of /ragriff
-const STORY = 'story';           // the novel half
-const POST_OUT = 'post';
-const IMG_OUT = 'images';
+const OUT = 'dist';
+const IMG_OUT = '_images';       // underscored, so no entry's path can collide with it
 
 const ENTRY_TEMPLATE = readFileSync('templates/entry.html', 'utf8');
-const INDEX_TEMPLATE = readFileSync('templates/index.html', 'utf8');
-const RAGRIFF_TEMPLATE = readFileSync('templates/ragriff.html', 'utf8');
 
 // === helpers ===
 function slugify(title: string): string {
@@ -87,8 +80,21 @@ function fillTemplate(template: string, vars: Record<string, string>): string {
   return out;
 }
 
-/** `_foo` is unpublished, `.obsidian` is Obsidian's own. */
-const isHidden = (name: string): boolean => name.startsWith('_') || name.startsWith('.');
+/** `.shellignore` in the vault's root: more paths to keep unpublished, one per
+ *  line, relative to the root. publish.sh never copies them, so this only
+ *  matters when VAULT is the live vault.
+ *  shortcut: exact paths only, add a glob matcher when a pattern is needed. */
+const IGNORE_FILE = join(VAULT, '.shellignore');
+const IGNORED = new Set(
+  (existsSync(IGNORE_FILE) ? readFileSync(IGNORE_FILE, 'utf8') : '')
+    .split('\n')
+    .map(l => l.trim().replace(/^\/+|\/+$/g, ''))
+    .filter(l => l && !l.startsWith('#')),
+);
+
+/** `_foo` is unpublished, `.obsidian` is Obsidian's own, and `.shellignore` names the rest. */
+const isHidden = (dir: string, name: string): boolean =>
+  name.startsWith('_') || name.startsWith('.') || IGNORED.has(relative(VAULT, join(dir, name)));
 
 // === note parsing ===
 interface Note {
@@ -167,7 +173,7 @@ function readTree(dir: string, segs: string[], selfNote: string | null): Entry[]
     .sort((a, b) => a.name.localeCompare(b.name));
 
   for (const item of items) {
-    if (isHidden(item.name) || item.name === selfNote) continue;
+    if (isHidden(dir, item.name) || item.name === selfNote) continue;
     const path = join(dir, item.name);
 
     if (item.isDirectory()) {
@@ -194,50 +200,18 @@ function blankEntry(title: string, slug: string[]): Entry {
   };
 }
 
-function readPosts(): Post[] {
-  if (!existsSync(POST_SRC)) return [];
-  const posts: Post[] = [];
-  for (const item of readdirSync(POST_SRC, { withFileTypes: true })) {
-    if (isHidden(item.name) || !item.name.endsWith('.md')) continue;
-    const path = join(POST_SRC, item.name);
-    const { fm, en } = parseNote(path);
-    const title = item.name.slice(0, -3);
-    posts.push({
-      slug: slugify(title),
-      title,
-      date: str(fm['date']) ?? statSync(path).mtime.toISOString().slice(0, 10),
-      body: en,
-    });
-  }
-  return posts.sort((a, b) => b.date.localeCompare(a.date));
-}
-
-/** Every top-level note in Story/ is a chapter, read exactly like a wiki
- *  entry: two `:::lang` blocks, the same notes, the same stub notice when a
- *  side is empty. Order is filename order, which is what Obsidian shows. */
-function readChapters(): Entry[] {
-  if (!existsSync(STORY_SRC)) return [];
-  return readdirSync(STORY_SRC, { withFileTypes: true })
-    .filter(i => i.isFile() && i.name.endsWith('.md') && !isHidden(i.name))
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map(i => {
-      const title = i.name.slice(0, -3);
-      return toEntry(join(STORY_SRC, i.name), title, [STORY, slugify(title)]);
-    });
-}
-
-/** Attachments live beside the notes; flatten them into /images/. */
+/** Attachments live beside the notes; flatten them into /_images/. */
 function copyAttachments(dir: string, into: Set<string>): void {
   for (const item of readdirSync(dir, { withFileTypes: true })) {
-    if (isHidden(item.name)) continue;
+    if (isHidden(dir, item.name)) continue;
     const path = join(dir, item.name);
     if (item.isDirectory()) copyAttachments(path, into);
     else if (!item.name.endsWith('.md')) {
       if (into.has(item.name)) {
         console.warn(`  ! two attachments named ${item.name} — the later one wins`);
       }
-      ensureDir(IMG_OUT);
-      copyFileSync(path, join(IMG_OUT, item.name));
+      ensureDir(join(OUT, IMG_OUT));
+      copyFileSync(path, join(OUT, IMG_OUT, item.name));
       into.add(item.name);
     }
   }
@@ -245,7 +219,7 @@ function copyAttachments(dir: string, into: Set<string>): void {
 
 // === links ===
 /** filename and alias both address a note, the way Obsidian resolves them. */
-function buildIndex(tree: Entry[], chapters: Entry[], posts: Post[]): Map<string, string> {
+function buildIndex(tree: Entry[]): Map<string, string> {
   const out = new Map<string, string>();
   const add = (key: string | undefined, url: string): void => {
     if (!key) return;
@@ -257,17 +231,17 @@ function buildIndex(tree: Entry[], chapters: Entry[], posts: Post[]): Map<string
   };
   const walk = (entries: Entry[]): void => {
     for (const e of entries) {
-      const url = `/${RAGRIFF_OUT}/${e.slug.join('/')}/`;
+      const url = urlOf(e);
       add(e.title, url);
       add(e.zhTitle, url);
       walk(e.children);
     }
   };
   walk(tree);
-  walk(chapters);
-  for (const p of posts) add(p.title, `/${POST_OUT}/${p.slug}/`);
   return out;
 }
+
+const urlOf = (e: Entry): string => '/' + e.slug.map(seg => `${seg}/`).join('');
 
 const WIKILINK = /(!?)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
 
@@ -285,7 +259,7 @@ function resolveLinks(md: string, index: Map<string, string>, dangling: Set<stri
   });
 }
 
-/** `![alt](some/dir/pic.png)` with a vault-relative path → `/images/pic.png`;
+/** `![alt](some/dir/pic.png)` with a vault-relative path → `/_images/pic.png`;
  *  web URLs are left alone. */
 const MD_IMAGE = /!\[([^\]]*)\]\((?!https?:|data:|\/)(<[^>]+>|[^)\s]+)\)/g;
 
@@ -304,24 +278,16 @@ const LANG_BTN =
   `<button class="lang-toggle" aria-label="Switch language">` +
   `<span data-show-lang="en">ZH</span><span data-show-lang="zh">EN</span></button>`;
 
-// === breadcrumb builders ===
-function wikiBreadcrumb(ancestors: Entry[], leaf: Entry, hasZh: boolean): string {
-  const parts: string[] = [
-    `<a href="/">~</a>`,
-    `<a href="/${RAGRIFF_OUT}/">Ragriff</a>`,
-    `<a href="/${RAGRIFF_OUT}/${ARCHIVE}/">Archive</a>`,
-  ];
+// === breadcrumb ===
+/** The note's real path. `ancestors` starts at the root, which is written `~`. */
+function breadcrumb(ancestors: Entry[], leaf: Entry, hasZh: boolean): string {
+  const parts: string[] = [];
   for (const a of ancestors) {
-    const url = `/${RAGRIFF_OUT}/${a.slug.join('/')}/`;
-    const enT = escapeHtml(a.title);
-    const zhT = a.zhTitle ? escapeHtml(a.zhTitle) : enT;
-    if (hasZh) {
-      parts.push(
-        `<a href="${url}"><span data-show-lang="en">${enT}</span><span data-show-lang="zh">${zhT}</span></a>`,
-      );
-    } else {
-      parts.push(`<a href="${url}">${enT}</a>`);
-    }
+    const enT = a.slug.length ? escapeHtml(a.title) : '~';
+    const zhT = a.slug.length && a.zhTitle ? escapeHtml(a.zhTitle) : enT;
+    parts.push(hasZh && zhT !== enT
+      ? `<a href="${urlOf(a)}"><span data-show-lang="en">${enT}</span><span data-show-lang="zh">${zhT}</span></a>`
+      : `<a href="${urlOf(a)}">${enT}</a>`);
   }
   if (hasZh) parts.push(LANG_BTN);
   const enLeaf = escapeHtml(leaf.title);
@@ -330,14 +296,6 @@ function wikiBreadcrumb(ancestors: Entry[], leaf: Entry, hasZh: boolean): string
     : enLeaf;
   parts.push(`<span class="leaf">${leafInner}${THEME_BTN}</span>`);
   return parts.join('\n                ');
-}
-
-function postBreadcrumb(title: string): string {
-  return [
-    `<a href="/">~</a>`,
-    `<a href="/${POST_OUT}/">Posts</a>`,
-    `<span class="leaf">${escapeHtml(title)}${THEME_BTN}</span>`,
-  ].join('\n                ');
 }
 
 // === entry content (notes above body + dual-lang body) ===
@@ -380,7 +338,7 @@ function buildEntryContent(e: Entry, enHtml: string, zhHtml: string): string {
 // === per-entry render ===
 async function renderEntry(
   e: Entry,
-  trail: (hasZh: boolean) => string,
+  ancestors: Entry[],
   index: Map<string, string>,
   dangling: Set<string>,
 ): Promise<void> {
@@ -389,226 +347,46 @@ async function renderEntry(
 
   const filled = fillTemplate(ENTRY_TEMPLATE, {
     title: escapeHtml(e.title),
-    breadcrumb: trail(zhHtml !== ''),
+    breadcrumb: breadcrumb(ancestors, e, zhHtml !== ''),
     content: buildEntryContent(e, enHtml, zhHtml),
   });
 
-  const outDir = join(RAGRIFF_OUT, ...e.slug);
+  const outDir = join(OUT, ...e.slug);
   ensureDir(outDir);
   writeFileSync(join(outDir, 'index.html'), filled);
-}
-
-async function renderPost(p: Post, index: Map<string, string>, dangling: Set<string>): Promise<void> {
-  const filled = fillTemplate(ENTRY_TEMPLATE, {
-    title: escapeHtml(p.title),
-    breadcrumb: postBreadcrumb(p.title),
-    content: await renderMd(p.body, index, dangling),
-  });
-  const outDir = join(POST_OUT, p.slug);
-  ensureDir(outDir);
-  writeFileSync(join(outDir, 'index.html'), filled);
-}
-
-// === listing pages (reuse entry.html template) ===
-function landingBreadcrumb(leafTitle: string, withLangToggle: boolean): string {
-  const parts = [`<a href="/">~</a>`];
-  if (withLangToggle) parts.push(LANG_BTN);
-  parts.push(`<span class="leaf">${escapeHtml(leafTitle)}${THEME_BTN}</span>`);
-  return parts.join('\n                ');
-}
-
-const dual = (en: string, zh: string): string =>
-  `<span data-show-lang="en">${escapeHtml(en)}</span><span data-show-lang="zh">${escapeHtml(zh)}</span>`;
-
-/** What the gate's text field is made of: the wiki's own names and openings.
- *  ASCII only — a CJK glyph is two cells wide in a monospace grid and would
- *  shear every row it landed in. */
-function buildCorpus(tree: Entry[], limit = 200): string[] {
-  const out = new Set<string>();
-  const clean = (s: string): string => s
-    .replace(WIKILINK, (_, bang: string, target: string, alias?: string) => (bang ? '' : alias ?? target))
-    .replace(/[#>*`\[\]()]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  const walk = (es: Entry[]): void => {
-    for (const e of es) {
-      if (!e.title.endsWith('_deprecated')) out.add(e.title);
-      const opening = clean(e.body.en).slice(0, 96).trim();   // about one row wide
-      if (opening) out.add(opening);
-      walk(e.children);
-    }
-  };
-  walk(tree);
-
-  return [...out]
-    .filter(s => s.length > 3 && !s.includes('_deprecated') && /^[\x20-\x7E]+$/.test(s))
-    .slice(0, limit);
-}
-
-/** /ragriff/ — its own page, not an entry: the animation and the doors, nothing else. */
-function renderRagriffLanding(entries: number, chapters: number, corpus: string[]): void {
-  const door = (href: string, en: string, zh: string, noteEn: string, noteZh: string): string =>
-    `            <li><h2 class="door-name"><a href="${href}">${dual(en, zh)}</a></h2>
-                <span class="door-note">${dual(noteEn, noteZh)}</span></li>`;
-
-  const doors = [
-    door(`/${RAGRIFF_OUT}/${ARCHIVE}/`, 'the Archive', '档案室',
-      `${entries} entries`, `${entries} 条`),
-    door(`/${RAGRIFF_OUT}/${STORY}/`, 'the Story', '本传',
-      `${chapters} chapter${chapters === 1 ? '' : 's'}`, `${chapters} 章`),
-  ].join('\n').trimStart();                  // the template already indents the first line
-
-  // `<` escaped so the array can never close the script tag that carries it
-  const corpusJson = JSON.stringify(corpus).replaceAll('<', '\\u003c');
-
-  ensureDir(RAGRIFF_OUT);
-  writeFileSync(join(RAGRIFF_OUT, 'index.html'),
-    fillTemplate(RAGRIFF_TEMPLATE, { doors, corpus: corpusJson }));
-}
-
-/** /ragriff/archive/ — the section index. Entries keep their URLs one level
- *  up (/ragriff/being/...), so nothing that is already linked breaks. */
-function renderArchiveIndex(tree: Entry[]): void {
-  const items = tree
-    .map(e => `    <li><a href="/${RAGRIFF_OUT}/${e.slug.join('/')}/">${dual(e.title, e.zhTitle ?? e.title)}</a></li>`)
-    .join('\n');
-
-  const filled = fillTemplate(ENTRY_TEMPLATE, {
-    title: 'Archive',
-    breadcrumb: [
-      `<a href="/">~</a>`,
-      `<a href="/${RAGRIFF_OUT}/">Ragriff</a>`,
-      LANG_BTN,
-      `<span class="leaf">${dual('Archive', '档案室')}${THEME_BTN}</span>`,
-    ].join('\n                '),
-    content: `<ul class="entry-list">\n${items}\n</ul>`,
-  });
-
-  ensureDir(join(RAGRIFF_OUT, ARCHIVE));
-  writeFileSync(join(RAGRIFF_OUT, ARCHIVE, 'index.html'), filled);
-}
-
-function storyBreadcrumb(leaf: Entry, hasZh: boolean): string {
-  const parts = [
-    `<a href="/">~</a>`,
-    `<a href="/${RAGRIFF_OUT}/">Ragriff</a>`,
-    `<a href="/${RAGRIFF_OUT}/${STORY}/">Story</a>`,
-  ];
-  if (hasZh) parts.push(LANG_BTN);
-  parts.push(`<span class="leaf">${
-    hasZh && leaf.zhTitle ? dual(leaf.title, leaf.zhTitle) : escapeHtml(leaf.title)
-  }${THEME_BTN}</span>`);
-  return parts.join('\n                ');
-}
-
-function renderStoryIndex(chapters: Entry[]): void {
-  const items = chapters
-    .map(c => `    <li><a href="/${RAGRIFF_OUT}/${c.slug.join('/')}/">${dual(c.title, c.zhTitle ?? c.title)}</a></li>`)
-    .join('\n');
-
-  const filled = fillTemplate(ENTRY_TEMPLATE, {
-    title: 'Story',
-    breadcrumb: [
-      `<a href="/">~</a>`,
-      `<a href="/${RAGRIFF_OUT}/">Ragriff</a>`,
-      LANG_BTN,
-      `<span class="leaf">${dual('Story', '本传')}${THEME_BTN}</span>`,
-    ].join('\n                '),
-    content: `<ul class="entry-list">\n${items}\n</ul>`,
-  });
-
-  ensureDir(join(RAGRIFF_OUT, STORY));
-  writeFileSync(join(RAGRIFF_OUT, STORY, 'index.html'), filled);
-}
-
-function extractExcerpt(md: string, maxLen = 200): string {
-  const cleaned = md.replace(WIKILINK, (_, bang: string, target: string, alias?: string) =>
-    bang ? '' : (alias ?? target));
-  const para = cleaned.split(/\n{2,}/).find(s => s.trim().length > 0) ?? '';
-  const plain = para
-    .replace(/^[#>\-*]+\s*/gm, '')
-    .replace(/[*_`]/g, '')
-    .trim();
-  return plain.length > maxLen ? plain.slice(0, maxLen).trimEnd() + '…' : plain;
-}
-
-function renderPostListing(posts: Post[]): void {
-  const cards = posts
-    .map(p => `    <li class="post-card">
-        <h2><a href="/${POST_OUT}/${p.slug}/">${escapeHtml(p.title)}</a></h2>
-        <p class="excerpt">${escapeHtml(extractExcerpt(p.body))}</p>
-        <div class="meta"><time datetime="${p.date}">${p.date}</time></div>
-    </li>`)
-    .join('\n');
-
-  const filled = fillTemplate(ENTRY_TEMPLATE, {
-    title: 'Posts',
-    breadcrumb: landingBreadcrumb('Posts', false),
-    content: `<ul class="post-list">\n${cards}\n</ul>`,
-  });
-
-  ensureDir(POST_OUT);
-  writeFileSync(join(POST_OUT, 'index.html'), filled);
-}
-
-function renderIndex(posts: Post[]): void {
-  const latest = posts[0];
-  const recentHtml = latest
-    ? `<article class="recent-post">
-        <h3><a href="/${POST_OUT}/${latest.slug}/">${escapeHtml(latest.title)}</a></h3>
-        <time datetime="${latest.date}">${latest.date}</time>
-      </article>`
-    : '<p class="muted">No posts yet.</p>';
-  writeFileSync('index.html', fillTemplate(INDEX_TEMPLATE, { recent_post: recentHtml }));
 }
 
 // === main ===
 async function main(): Promise<void> {
-  if (!existsSync(WIKI_SRC)) {
-    throw new Error(`No vault at ${WIKI_SRC}. Set VAULT to the vault root.`);
+  const rootNote = join(VAULT, ROOT_NOTE);
+  if (!existsSync(rootNote)) {
+    throw new Error(`No ${ROOT_NOTE} in ${VAULT}. Set VAULT to the vault root.`);
   }
 
   // renaming a note moves its page, so old output has to go or it lingers
-  for (const dir of [RAGRIFF_OUT, POST_OUT, IMG_OUT]) rmSync(dir, { recursive: true, force: true });
+  rmSync(OUT, { recursive: true, force: true });
+  cpSync('static', OUT, { recursive: true });
 
-  const tree = readTree(WIKI_SRC, [], null);
-  const posts = readPosts();
-  const chapters = readChapters();
-  const index = buildIndex(tree, chapters, posts);
+  const root = toEntry(rootNote, ROOT_NOTE.slice(0, -3), []);
+  root.children = readTree(VAULT, [], ROOT_NOTE);
+  const index = buildIndex([root]);
   const dangling = new Set<string>();
 
   const attachments = new Set<string>();
-  copyAttachments(WIKI_SRC, attachments);
-  if (existsSync(POST_SRC)) copyAttachments(POST_SRC, attachments);
+  copyAttachments(VAULT, attachments);
   if (existsSync(ATTACH_SRC)) copyAttachments(ATTACH_SRC, attachments);
 
   let count = 0;
   async function walk(entries: Entry[], ancestors: Entry[]): Promise<void> {
     for (const e of entries) {
-      await renderEntry(e, hasZh => wikiBreadcrumb(ancestors, e, hasZh), index, dangling);
+      await renderEntry(e, ancestors, index, dangling);
       count++;
       await walk(e.children, [...ancestors, e]);
     }
   }
-  await walk(tree, []);
-  console.log(`Archive: ${count} entries from ${tree.length} root(s).`);
-
-  for (const p of posts) await renderPost(p, index, dangling);
-  console.log(`Posts: ${posts.length} rendered.`);
-
-  for (const c of chapters) {
-    await renderEntry(c, hasZh => storyBreadcrumb(c, hasZh), index, dangling);
-  }
-  console.log(`Story: ${chapters.length} chapters.`);
-
-  renderRagriffLanding(count, chapters.length, buildCorpus(tree));
-  renderArchiveIndex(tree);
-  renderStoryIndex(chapters);
-  renderPostListing(posts);
-  renderIndex(posts);
-  console.log(`Listings: index.html + ragriff/index.html + post/index.html written.`);
-  if (attachments.size > 0) console.log(`Attachments: ${attachments.size} copied to ${IMG_OUT}/.`);
+  await walk([root], []);
+  console.log(`${count} notes from ${VAULT} -> ${OUT}/`);
+  if (attachments.size > 0) console.log(`Attachments: ${attachments.size} copied to ${OUT}/${IMG_OUT}/.`);
 
   if (dangling.size > 0) {
     console.log(`\n${dangling.size} dangling link(s), rendered as plain text:`);
