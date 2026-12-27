@@ -134,8 +134,9 @@ p > time::before {
 
 /* === a post ===
    A note with a date reads as a letter, not as an archive page: a narrower
-   measure with more air between the lines, the day set to the right like a
-   dateline, and at the foot the period its title carries. */
+   sheet (title and rule with it, so the day lines up with them) with more
+   air between the lines, the day set to the right like a dateline, and at
+   the foot the period its title carries. */
 time.date {
   display: block;
   margin-bottom: 1.6rem;
@@ -145,7 +146,8 @@ time.date {
   font-size: 0.9em;
   font-variant-numeric: tabular-nums;
 }
-[data-kind="post"] main { max-width: 36rem; line-height: 1.75; }
+[data-kind="post"] body { max-width: 36rem; }
+[data-kind="post"] main { line-height: 1.75; }
 [data-kind="post"] main p { margin: 0 0 0.9rem; }
 [data-kind="post"] main::after {
   content: '';
