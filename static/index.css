@@ -132,6 +132,9 @@ p > time::before {
 /* {/recent}: an empty line above the list, and above each series in it */
 .recent, .recent h2 { margin-top: 1.5rem; }
 
+/* {/random}: the line it draws is a quotation, and is set as one */
+.random { font-style: italic; }
+
 /* === a post ===
    A note with a date reads as a letter, not as an archive page: a narrower
    sheet (title and rule with it, so the day lines up with them) with more
