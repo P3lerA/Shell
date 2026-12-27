@@ -1,6 +1,7 @@
 ---
 id: bcddc0bb-e449-4ca4-918d-652eb8254647
-aliases: []
+aliases:
+  - 在山涧河畔
 stat.en: ""
 name_tentative.en: false
 etymology.en: ""

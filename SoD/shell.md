@@ -5,7 +5,7 @@ stat.en: ""
 name_tentative.en: false
 etymology.en: ""
 etymology.zh: ""
-modified:
+modified: 2026-12-27 02:43:47
 Created time: 2026-12-27 02:17:53
 ---
 
@@ -13,37 +13,33 @@ Created time: 2026-12-27 02:17:53
 
 tenniel@umich.edu
 
-[GitHub](https://github.com/P3lerA)
+[GitHub](https://github.com/P3lerA) 
 
-[[Being]]
+---
 
-[[Calendar]]
+## Recent [[Posts]]
 
-[[Currency]]
+{/recent{2}}
 
-[[Events]]
+---
 
-[[Higher Beings]]
+## the Ragriff
 
-[[Language]]
-
-[[Lore]]
-
-[[Magic]]
-
-[[Objects]]
-
-[[Organizations]]
-
-[[Produce]]
-
-[[Races]]
-
-[[Regions]]
-
+[[Being]] 
+[[Calendar]] 
+[[Currency]] 
+[[Events]] 
+[[Higher Beings]] 
+[[Language]] 
+[[Lore]] 
+[[Magic]] 
+[[Objects]] 
+[[Organizations]] 
+[[Produce]] 
+[[Races]] 
+[[Regions]] 
 [[Writings]]
 
-[[Another Door]]
 
 :::
 
@@ -53,34 +49,29 @@ tenniel@umich.edu
 
 [GitHub](https://github.com/P3lerA)
 
-[[Being|造物]]
+---
 
-[[Calendar|历法]]
+## Recent [[Posts]]
 
-[[Currency|货币]]
+{/recent{2}}
 
-[[Events|事件]]
+---
 
-[[Higher Beings|高位者]]
+## the Ragriff
 
-[[Language|语言]]
-
-[[Lore]]
-
-[[Magic|魔法]]
-
-[[Objects]]
-
-[[Organizations]]
-
-[[Produce|物产]]
-
-[[Races|种族]]
-
-[[Regions]]
-
+[[Being|造物]] 
+[[Calendar|历法]] 
+[[Currency|货币]] 
+[[Events|事件]] 
+[[Higher Beings|高位者]] 
+[[Language|语言]] 
+[[Lore|知识]] 
+[[Magic|魔法]] 
+[[Objects]] 
+[[Organizations|组织]]
+[[Produce|物产]] 
+[[Races|种族]] 
+[[Regions|地域]] 
 [[Writings|文献]]
-
-[[Another Door]]
 
 :::

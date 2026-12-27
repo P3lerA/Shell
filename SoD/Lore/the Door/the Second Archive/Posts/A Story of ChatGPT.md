@@ -1,5 +1,6 @@
 ---
 id: 6ce18eb6-d9a7-4752-b82a-1b2b74359441
+aliases: ["ChatGPT 的故事"]
 modified: 2026-05-10 21:40:00
 date: 2025-11-09
 ---

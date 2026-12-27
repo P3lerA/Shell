@@ -1,11 +1,12 @@
 ---
 id: e1b6e630-26b5-4318-8457-6101b3d05efb
-aliases: []
+aliases:
+  - 第二档案
 stat.en: ""
 name_tentative.en: false
 etymology.en: ""
 etymology.zh: ""
-modified:
+modified: 2026-12-27 03:45:13
 Created time: 2026-12-27 02:06:16
 ---
 
@@ -13,14 +14,15 @@ Created time: 2026-12-27 02:06:16
 
 [[Script]]
 
-[[Another Door]]
+[[Posts|Another Door]]
 
 :::
 
 :::lang zh
 
-[[Script]]
+[[Script|剧本]]
 
-[[Another Door]]
+[[Posts|文章们]]
+
 
 :::

@@ -1,22 +1,25 @@
 ---
 id: a6d84f7c-94e6-4371-acb5-fdddbf2b734f
-aliases: []
+aliases:
+  - 门
 stat.en: ""
 name_tentative.en: false
 etymology.en: ""
 etymology.zh: ""
-modified:
+modified: 2026-12-27 03:44:24
 Created time: 2026-12-27 02:06:16
 ---
 
 :::lang en
 
-[[A Mysterious Room|→ Enter]]
+*What even is this?*
+[[the Second Archive|→ Enter]]
+
 
 :::
 
 :::lang zh
 
-[[A Mysterious Room|→ Enter]]
+[[the Second Archive|→ 进入]]
 
 :::

@@ -1,6 +1,7 @@
 ---
 id: bd88f9a7-33f8-402c-acb7-62a62613565d
-aliases: []
+aliases:
+  - 缆绳
 stat.en: ""
 name_tentative.en: false
 etymology.en: ""

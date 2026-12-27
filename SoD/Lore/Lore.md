@@ -42,8 +42,6 @@ banner_credit: "[Adrien Bruneau](https://unsplash.com/@papidridri44?utm_source=o
 
 [[Magic Being]]
 
-
-
 [[SoT]]
 
 [[Memory]]
@@ -108,7 +106,7 @@ banner_credit: "[Adrien Bruneau](https://unsplash.com/@papidridri44?utm_source=o
 
 [[The Origin of Sorcerers|最初的魔法使]]
 
-[[the Door]]
+[[the Door|门]]
 
 :::
 

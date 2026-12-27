@@ -1,5 +1,6 @@
 ---
 id: 1bc658aa-5d59-4cbb-be57-f77007aca838
+aliases: ["远方"]
 modified: 2026-05-10 21:40:00
 date: 2024-10-17
 ---
