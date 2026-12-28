@@ -2,7 +2,7 @@
 id: 6785fdf4-0d6f-4f02-a3c5-267e9f661aa2
 aliases:
   - 以北四千一百五十里
-stat.en: ""
+stat.en: Auto Translated
 name_tentative.en: false
 etymology.en: ""
 etymology.zh: ""
@@ -14,9 +14,23 @@ banner_credit: "[Joachim Schnürle](https://unsplash.com/@joa70?utm_source=organ
 
 :::lang en
 
+A short letter in an elegant hand, written in Lingua-Franca. It is kept in the Grand Museum of Singhui, together with the other documents concerning the origin of the world.
 
+---
 
+Dear Mr. Dragor,
 
+One hundred and thirty years ago, on behalf of Clan Elizabeth, I attended the Ragriff Conference on Measures in Singhui alongside your grandfather. The matter before the conference was to decide the origin of the world.
+I proposed Golhertarna as the origin of the world, for reasons that need no explanation. Your grandfather, representing the government of SingLand, held that Singhui was the center of modern magical research and of political assembly, and that nothing could be more fitting as the origin of measurement. Zeska of Sylvatia and Anvergne of Selene, among others, were also in contention.
+
+To no one's surprise, Singhui carried the vote overwhelmingly, with one abstention. That one was I. After the session your grandfather came out after me and asked whether the Elves would never accept it. I said that I had come to represent Clan Elizabeth and had no authority to speak for all Elves; and that, besides, "never" is, I fear, rather too long for your kind.
+Today, the Elves accept. At our most recent clan council, Clan Elizabeth, on behalf of all Elvenkind, resolved to fix the origin of the world at a point four thousand one hundred and fifty miles to the north of Golhertarna, and three hundred and twenty miles to the east of that: which is to say, your Singhui. I write to inform you accordingly. One of the elders proposed "a certain Humanus city" as the short form. This was voted down, on the grounds that the word "Humanus" was too specific.
+
+P.S. Please tell your grandfather that the Elves have accepted.
+I imagine he is no longer living. In that case, please tell his headstone for me.
+
+Respectfully yours,
+Lode Elizabeth
 
 :::
 

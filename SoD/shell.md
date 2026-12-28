@@ -1,6 +1,7 @@
 ---
 id: 5374f8b8-556b-4d21-8f45-bb645e61d6dd
-aliases: []
+aliases:
+  - 楔子
 stat.en: ""
 name_tentative.en: false
 etymology.en: ""
@@ -51,13 +52,13 @@ tenniel@umich.edu
 
 ---
 
-## Recent [[Posts]]
+## [[Posts|最新]]
 
 {/recent{2}}
 
 ---
 
-## the Ragriff
+## 拉格里弗
 
 [[Being|造物]] 
 [[Calendar|历法]] 
