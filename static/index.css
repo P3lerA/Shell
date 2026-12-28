@@ -186,6 +186,11 @@ time.date {
 [data-lang="en"] [data-show-lang="zh"] { display: none; }
 [data-lang="zh"] [data-show-lang="en"] { display: none; }
 
+/* Chinese fills its em square, with no ascenders and descenders to let the
+   air in, so it gets more of it between the lines than the Latin does */
+main [data-show-lang="zh"] { line-height: 1.65; }
+[data-kind="post"] main [data-show-lang="zh"] { line-height: 1.9; }
+
 .lang-toggle {
   margin-left: auto;
   background: none;
